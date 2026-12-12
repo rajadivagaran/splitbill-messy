@@ -110,3 +110,38 @@ def test_paying_only_for_self_creates_no_transfer(tmp_path, monkeypatch):
     response = client.get(f"/groups/{group_id}/settlement")
     assert response.status_code == 200
     assert response.json()["transfers"] == []
+
+
+def test_missing_group_is_not_found_for_expense_and_summary(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPLITBILL_DB", os.path.join(tmp_path, "test.db"))
+    client = TestClient(create_app())
+    assert (
+        client.post(
+            "/groups/999/expenses",
+            json={"payer": "Asha", "amount": "10.00", "description": "meal"},
+        ).status_code
+        == 404
+    )
+    assert client.get("/groups/999/summary").status_code == 404
+
+
+def test_summary_includes_transfers(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPLITBILL_DB", os.path.join(tmp_path, "test.db"))
+    client = TestClient(create_app())
+    created = client.post(
+        "/groups",
+        json={"name": "Dinner", "participants": ["Dev", "Asha"]},
+    )
+    group_id = created.json()["id"]
+    client.post(
+        f"/groups/{group_id}/expenses",
+        json={
+            "payer": "Asha",
+            "amount": "10.00",
+            "description": "meal",
+            "participants": ["Dev", "Asha"],
+        },
+    )
+    response = client.get(f"/groups/{group_id}/summary")
+    assert response.status_code == 200
+    assert response.json()["summary"] == "Dinner | Dev pays Asha Rs 5.00"
